@@ -1,0 +1,167 @@
+{
+  "entities": {
+    "userProfile": {
+      "title": "UserProfile",
+      "description": "Core client account and profile entity.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Unique authentication UID." },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "coins": { "type": "integer" },
+        "level": { "type": "integer" },
+        "experience": { "type": "integer" },
+        "createdAt": { "type": "integer" },
+        "lastDailyCheckin": { "type": "integer" },
+        "dailyCheckinStreak": { "type": "integer" },
+        "isBanned": { "type": "boolean" },
+        "cheatScore": { "type": "integer" },
+        "biometricsEnabled": { "type": "boolean" },
+        "virtualDeviceDetected": { "type": "boolean" },
+        "clonerDetected": { "type": "boolean" },
+        "hardwareFingerprint": { "type": "string" }
+      },
+      "required": ["uid", "email", "coins", "level", "isBanned"]
+    },
+    "appInstallTask": {
+      "title": "AppInstallTask",
+      "description": "Information about package installations pending verify broadcast.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "packageName": { "type": "string" },
+        "coinReward": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "INSTALLED", "VERIFIED", "CLAIMED"] },
+        "icon": { "type": "string" },
+        "description": { "type": "string" }
+      },
+      "required": ["id", "packageName", "coinReward", "status"]
+    },
+    "screenTimeTask": {
+      "title": "ScreenTimeTask",
+      "description": "Active screen tracking module for background usage monitoring.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "packageName": { "type": "string" },
+        "requiredMinutes": { "type": "number" },
+        "progressMinutes": { "type": "number" },
+        "coinReward": { "type": "integer" },
+        "status": { "type": "string", "enum": ["IN_PROGRESS", "COMPLETED", "CLAIMED"] }
+      },
+      "required": ["id", "packageName", "requiredMinutes", "progressMinutes", "status"]
+    },
+    "levelUpTask": {
+      "title": "LevelUpTask",
+      "description": "Monitored level targets inside external packages.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "packageName": { "type": "string" },
+        "targetLevel": { "type": "integer" },
+        "currentLevel": { "type": "integer" },
+        "coinReward": { "type": "integer" },
+        "status": { "type": "string", "enum": ["IN_PROGRESS", "COMPLETED", "CLAIMED"] }
+      },
+      "required": ["id", "packageName", "targetLevel", "currentLevel", "status"]
+    },
+    "videoTask": {
+      "title": "VideoTask",
+      "description": "User audio/video viewing engagement checkpoints.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "youtubeId": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "progressSeconds": { "type": "integer" },
+        "coinReward": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "WATCHING", "COMPLETED", "CLAIMED"] }
+      },
+      "required": ["id", "youtubeId", "durationSeconds", "progressSeconds", "status"]
+    },
+    "securityLog": {
+      "title": "SecurityLog",
+      "description": "System-generated alerts of cloner apps, emulators, or tampered devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "type": { "type": "string", "enum": ["PLAY_INTEGRITY_FAIL", "CLOCK_TAMPERING_DETECTED", "CLONER_APP_DETECTED", "EMULATOR_DETECTED", "MULTIPLE_ACCOUNTS"] },
+        "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "timestamp": { "type": "integer" },
+        "details": { "type": "string" },
+        "deviceFingerprint": { "type": "string" }
+      },
+      "required": ["id", "userId", "type", "severity", "timestamp"]
+    },
+    "adConfiguration": {
+      "title": "AdConfiguration",
+      "description": "Mediated ad revenue logs and configurations.",
+      "type": "object",
+      "properties": {
+        "appLovinSdkKey": { "type": "string" },
+        "googleAdManagerUnitId": { "type": "string" },
+        "rewardedCoinsAmount": { "type": "integer" },
+        "dailyLimit": { "type": "integer" },
+        "clicksCount": { "type": "integer" },
+        "impressionsCount": { "type": "integer" },
+        "estimatedRevenue": { "type": "number" }
+      }
+    },
+    "walletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Financial coin-cashout checkout ledger.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "amountCoins": { "type": "integer" },
+        "amountUsd": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["PAYPAL", "PIX", "GIFT_CARD", "CRYPTO"] },
+        "recipientAddress": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "PROCESSING", "COMPLETED", "REJECTED"] },
+        "timestamp": { "type": "integer" }
+      },
+      "required": ["id", "userId", "amountCoins", "paymentMethod", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "userProfile",
+      "description": "Hosts profile documents indexable by user UID."
+    },
+    "/users/{userId}/installTasks/{taskId}": {
+      "schema": "appInstallTask",
+      "description": "Tracks verified app installation status."
+    },
+    "/users/{userId}/screenTimeTasks/{taskId}": {
+      "schema": "screenTimeTask",
+      "description": "Usage tracker stats logging data collection."
+    },
+    "/users/{userId}/levelUpTasks/{taskId}": {
+      "schema": "levelUpTask",
+      "description": "Inactive/foreground app level targets monitoring."
+    },
+    "/users/{userId}/videoTasks/{taskId}": {
+      "schema": "videoTask",
+      "description": "Watch progress tracker checkpoints."
+    },
+    "/securityLogs/{logId}": {
+      "schema": "securityLog",
+      "description": "Ledger of malicious access signatures flagged by engine."
+    },
+    "/adMediation/config": {
+      "schema": "adConfiguration",
+      "description": "Dynamic keys configuration parsing."
+    },
+    "/transactions/{txId}": {
+      "schema": "walletTransaction",
+      "description": "System payout and cashout items."
+    }
+  }
+}

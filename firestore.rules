@@ -1,0 +1,250 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net default catch-all: Block all reads/writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==========================================
+    // REUSABLE SECURITY PRIMITIVES & HELPERS
+    // ==========================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\\\-]+$');
+    }
+
+    // ==========================================
+    // ENTITY SCHEMAS & VALIDATION BLUEPRINTS
+    // ==========================================
+
+    function isValidUserProfile(data) {
+      return data.uid is string 
+        && data.uid.size() <= 128 
+        && data.email is string 
+        && data.email.size() <= 200 
+        && data.displayName is string 
+        && data.displayName.size() <= 100
+        && data.coins is int 
+        && data.coins >= 0
+        && data.level is int 
+        && data.level >= 1
+        && data.experience is int 
+        && data.experience >= 0
+        && data.cheatScore is int 
+        && data.isBanned is bool;
+    }
+
+    function isValidAppInstallTask(data) {
+      return data.id is string 
+        && data.id.size() <= 128
+        && data.packageName is string 
+        && data.packageName.size() <= 256
+        && data.coinReward is int 
+        && data.coinReward >= 0
+        && data.status is string 
+        && (data.status == 'PENDING' || data.status == 'INSTALLED' || data.status == 'VERIFIED' || data.status == 'CLAIMED');
+    }
+
+    function isValidScreenTimeTask(data) {
+      return data.id is string 
+        && data.id.size() <= 128
+        && data.packageName is string 
+        && data.packageName.size() <= 256
+        && data.requiredMinutes is number 
+        && data.requiredMinutes > 0.0
+        && data.progressMinutes is number 
+        && data.progressMinutes >= 0.0
+        && data.coinReward is int 
+        && data.coinReward >= 0
+        && data.status is string 
+        && (data.status == 'IN_PROGRESS' || data.status == 'COMPLETED' || data.status == 'CLAIMED');
+    }
+
+    function isValidLevelUpTask(data) {
+      return data.id is string 
+        && data.id.size() <= 128
+        && data.packageName is string 
+        && data.packageName.size() <= 256
+        && data.targetLevel is int 
+        && data.targetLevel >= 1
+        && data.currentLevel is int 
+        && data.currentLevel >= 1
+        && data.coinReward is int 
+        && data.coinReward >= 0
+        && data.status is string 
+        && (data.status == 'IN_PROGRESS' || data.status == 'COMPLETED' || data.status == 'CLAIMED');
+    }
+
+    function isValidVideoTask(data) {
+      return data.id is string 
+        && data.id.size() <= 128
+        && data.youtubeId is string 
+        && data.youtubeId.size() <= 32
+        && data.durationSeconds is int 
+        && data.durationSeconds > 0
+        && data.progressSeconds is int 
+        && data.progressSeconds >= 0
+        && data.coinReward is int 
+        && data.coinReward >= 0
+        && data.status is string 
+        && (data.status == 'PENDING' || data.status == 'WATCHING' || data.status == 'COMPLETED' || data.status == 'CLAIMED');
+    }
+
+    function isValidSecurityLog(data) {
+      return data.id is string 
+        && data.id.size() <= 128
+        && data.userId is string 
+        && data.userId.size() <= 128
+        && data.type is string
+        && data.severity is string
+        && data.timestamp is int
+        && data.details is string
+        && data.details.size() <= 1000;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.id is string 
+        && data.id.size() <= 128
+        && data.userId is string 
+        && data.userId.size() <= 128
+        && data.amountCoins is int 
+        && data.amountCoins > 0
+        && data.amountUsd is number
+        && data.amountUsd > 0.0
+        && data.paymentMethod is string
+        && data.status is string
+        && (data.status == 'PENDING' || data.status == 'PROCESSING' || data.status == 'COMPLETED' || data.status == 'REJECTED');
+    }
+
+    // ==========================================
+    // RESOURCE RULE DECLARATIONS
+    // ==========================================
+
+    // Users Collection
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin(); // Secure list query protection; regular users can only retrieve their single details doc
+
+      // User registrations: Users cannot authorize their own coin credits or admin statuses
+      allow create: if isOwner(userId) 
+        && isValidUserProfile(incoming()) 
+        && incoming().coins == 0 
+        && incoming().level == 1 
+        && incoming().isBanned == false 
+        && incoming().cheatScore == 0;
+
+      // Split update permissions based on roles to prevent self-claim injection
+      allow update: if isOwner(userId) 
+        && isValidUserProfile(incoming())
+        && (
+          // Allow users to update biometrics only
+          incoming().diff(existing()).affectedKeys().hasOnly(['biometricsEnabled']) 
+          || (
+            // Hand over control for claim increment bounds
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastDailyCheckin', 'dailyCheckinStreak', 'coins'])
+            && (incoming().coins == existing().coins || incoming().coins <= existing().coins + 100) // Caps single daily increase rule
+          )
+        );
+
+      allow delete: if isAdmin();
+
+      // App Install sub-collection
+      match /installTasks/{taskId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidAppInstallTask(incoming()) && incoming().status == 'PENDING';
+        allow update: if (isOwner(userId) && isValidAppInstallTask(incoming()) && (
+          // User updates status to installed/claimed
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verificationToken'])
+        )) || isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      // Usage stats screen-time sub-collection
+      match /screenTimeTasks/{taskId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidScreenTimeTask(incoming()) && incoming().status == 'IN_PROGRESS';
+        allow update: if (isOwner(userId) && isValidScreenTimeTask(incoming()) && (
+          // Foreground tracking engine writes progress
+          incoming().diff(existing()).affectedKeys().hasOnly(['progressMinutes', 'status'])
+        )) || isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      // Level limits sub-collection
+      match /levelUpTasks/{taskId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidLevelUpTask(incoming()) && incoming().status == 'IN_PROGRESS';
+        allow update: if (isOwner(userId) && isValidLevelUpTask(incoming()) && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['currentLevel', 'status'])
+        )) || isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      // Video task progress tracking sub-collection
+      match /videoTasks/{taskId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidVideoTask(incoming()) && incoming().status == 'PENDING';
+        allow update: if (isOwner(userId) && isValidVideoTask(incoming()) && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['progressSeconds', 'status'])
+        )) || isAdmin();
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Security incident log files
+    match /securityLogs/{logId} {
+      allow get: if isAdmin();
+      allow list: if isAdmin();
+      // Users are allowlisted to report integrity details, but only if they register their own session
+      allow create: if isSignedIn() 
+        && isValidId(logId) 
+        && isValidSecurityLog(incoming()) 
+        && incoming().userId == request.auth.uid
+        && incoming().timestamp == request.time;
+      allow update: if false; // Logs are immutable once dispatched
+      allow delete: if isAdmin();
+    }
+
+    // Ad Mediation Settings Configuration
+    match /adMediation/config {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Wallets & cashouts transactions list
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() 
+        && isValidId(txId) 
+        && isValidWalletTransaction(incoming()) 
+        && incoming().userId == request.auth.uid 
+        && incoming().status == 'PENDING'
+        && incoming().timestamp == request.time;
+      allow update: if isAdmin(); // Only admins can confirm or reject financial payouts
+      allow delete: if isAdmin();
+    }
+  }
+}

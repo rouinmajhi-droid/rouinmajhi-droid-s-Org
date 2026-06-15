@@ -1,0 +1,8 @@
+{
+  "name": "Remix: Mobile Rewards \u0026 Security Simulator",
+  "description": "An interactive glassmorphism-themed simulated mobile environment and companion admin console designed to test package installations, screen-time stats tracking, biometric cashouts, AppLovin/GAM rewarded ad mediations, and Android hardware anti-cheat systems.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
